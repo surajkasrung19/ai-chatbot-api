@@ -15,6 +15,7 @@ from app.services.chat_service import (
 )
 from app.services.provider_errors import ChatProviderError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from app.services.auth import get_current_user_id, user_id_from_token
 from app.db.session import get_db_session, get_session_factory
 
 
@@ -28,6 +29,8 @@ SessionFactoryDep = Annotated[
     async_sessionmaker[AsyncSession],
     Depends(get_session_factory),
 ]
+
+CurrentUserDep = Annotated[str, Depends(get_current_user_id)]
 
 
 router = APIRouter()
@@ -53,7 +56,7 @@ def info():
         "project": "AI Chatbot API",
         "version": "1.0.0",
         "framework": "FastAPI",
-        "chatbot_type": "Rule-based"
+        "chatbot_type": "AI-enabled",
     }
 
 
@@ -64,11 +67,13 @@ def info():
 async def get_conversation_history(
     conversation_id: str,
     db: SessionDep,
+    user_id: CurrentUserDep
 ) -> Conversation:
 
     return await get_conversation(
         db,
         conversation_id,
+        user_id
     )
 
 
@@ -78,12 +83,14 @@ async def get_conversation_history(
 )
 async def delete_conversation_history(
     conversation_id:str,
-    db: SessionDep
+    db: SessionDep,
+    user_id: CurrentUserDep
 ) -> None:
 
     await delete_conversation(
         db,
-        conversation_id
+        conversation_id,
+        user_id
     )
 
 
@@ -94,12 +101,14 @@ async def delete_conversation_history(
 async def chat(
     payload: ChatRequest,
     db: SessionDep,
+    user_id: CurrentUserDep
 ) -> ChatResponse:
 
     try:
         return await process_chat_async(
             payload,
             session=db,
+            owner_id=user_id
         )
 
     except ChatProviderError as exc:
@@ -116,12 +125,36 @@ async def websocket_chat(
     session_factory: SessionFactoryDep
 ) -> None:
 
-    connected = await manager.connect(websocket, client_id)
-
-    if not connected:
-        return
-
+    await websocket.accept()
+    registered =False
     try:
+        try:
+            auth_payload = await websocket.receive_json()
+        except (ValueError, json.JSONDecodeError):
+            await websocket.close(code=1008)
+            return
+
+        if not isinstance(auth_payload, dict) or auth_payload.get("type") != "auth":
+            await websocket.close(code=1008)
+            return
+
+        token = auth_payload.get("token")
+        if not isinstance(token, str):
+            await websocket.close(code=1008)
+            return
+
+        user_id = await user_id_from_token(token, session_factory)
+        if user_id is None:
+            await websocket.close(code=1008)
+            return
+
+        registered = await manager.connect(
+            websocket, client_id, already_accepted=True
+        )
+        if not registered:
+            return
+
+        await manager.send_message(client_id, {"type": "auth_ok"})
         while True:
             try:
                 # Wait for a message from the client
@@ -135,9 +168,10 @@ async def websocket_chat(
                     response = await process_chat_async(
                         payload,
                         session=db,
+                        owner_id=user_id
                     )
 
-            except (ValidationError, json.JSONDecodeError):
+            except (ValidationError, json.JSONDecodeError, ValueError):
                 await manager.send_message(
                     client_id,
                     {
@@ -183,4 +217,5 @@ async def websocket_chat(
         pass
 
     finally:
-        manager.disconnect(client_id, websocket)
+        if registered:
+            manager.disconnect(client_id, websocket)

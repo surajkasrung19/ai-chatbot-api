@@ -27,6 +27,17 @@ class Base(DeclarativeBase):
     pass
 
 
+class UserORM(Base):
+    __tablename__ = "users"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid4())
+    )
+    username: Mapped[str] = mapped_column(
+        String(50), unique=True, index=True, nullable=False
+    )
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+
 class ConversationORM(Base):
     __tablename__ = "conversations"
 
@@ -35,6 +46,13 @@ class ConversationORM(Base):
         primary_key=True,
         default=lambda: str(uuid4())
     )
+    # Nullable only to preserve old, unauthenticated conversations.
+    # All NEW conversations are assigned an owner in save_exchange().
+    owner_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=True, index=True,
+    )
+
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

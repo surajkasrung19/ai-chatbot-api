@@ -1,64 +1,27 @@
 import asyncio
 import json
-
+import os
 from websockets.asyncio.client import connect
 
+
 async def main():
-    url = "ws://127.0.0.1:8000/ws/client-1"
-
-    async with connect(url) as websocket:
-        # First message: start a conversation
-        await websocket.send(json.dumps({
-            "message": "Hello"
-        }))
-
-        first = json.loads(await websocket.recv())
-
-        print("First response:", first)
-
+    # Set CHATBOT_ACCESS_TOKEN in your terminal for this demo.
+    token = os.getenv("CHATBOT_ACCESS_TOKEN")
+    if not token:
+        raise SystemExit("Set CHATBOT_ACCESS_TOKEN before running the WebSocket demo")
+    async with connect("ws://127.0.0.1:8000/ws/client-1") as ws:
+        await ws.send(json.dumps({"type": "auth", "token": token}))
+        ack = json.loads(await ws.recv())
+        if ack != {"type": "auth_ok"}:
+            raise RuntimeError("WebSocket authentication failed")
+        await ws.send(json.dumps({"message": "Hello"}))
+        first = json.loads(await ws.recv())
+        print("First:", first)
         conversation_id = first["conversation_id"]
-
-        # Second message: continue the conversation
-        await websocket.send(json.dumps({
-            "message": "What is Python?",
-            "conversation_id": conversation_id
+        await ws.send(json.dumps({
+            "message": "What is Python?", "conversation_id": conversation_id
         }))
-
-        second = json.loads(await websocket.recv())
-
-        print("\nSecond response:", second)
-
-        # third message: thanks
-        await websocket.send(json.dumps({
-            "message": "Thank you",
-            "conversation_id": conversation_id
-        }))
-
-        third = json.loads(await websocket.recv())
-
-        print("\nThird response:", third)
-
-        await websocket.send(json.dumps({
-            "message": "hello",
-            "conversation_id": "invalid-123"
-        }))
-
-        response = json.loads(await websocket.recv())
-
-        if response.get("type") == "error":
-            print("\nError received:")
-            print("Status code:", response.get("status_code"))
-            print("Message:", response.get("detail"))
-
-        else:
-            print("\nChatbot response:")
-            print(response["message"]["content"])
-
-
-        print(
-            "\nTotal messages:",
-            len(third["conversation_history"])
-        )
+        print("Second:", json.loads(await ws.recv()))
 
 
 if __name__ == "__main__":

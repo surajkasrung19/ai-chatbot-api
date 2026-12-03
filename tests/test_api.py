@@ -3,10 +3,11 @@ from app.services import chat_service
 from app.services.provider_errors import ChatProviderError
 
 
-def test_create_chat(client):
+def test_create_chat(client, auth_headers):
     response = client.post(
         "/chat",
-        json={"message": "Hello"}
+        json={"message": "Hello"},
+        headers=auth_headers
     )
 
     assert response.status_code == 200
@@ -17,10 +18,11 @@ def test_create_chat(client):
     assert data["message"]["role"] == "assistant"
     assert len(data["conversation_history"]) == 2
 
-def test_continue_conversation(client):
+def test_continue_conversation(client, auth_headers):
     first_response = client.post(
         "/chat",
-        json={"message": "Hello"}
+        json={"message": "Hello"},
+        headers=auth_headers
     )
 
     conversation_id = first_response.json()["conversation_id"]
@@ -30,7 +32,8 @@ def test_continue_conversation(client):
         json={
             "message": "Tell me about python",
             "conversation_id": conversation_id
-        }
+        },
+        headers=auth_headers
     )
 
     assert second_response.status_code == 200
@@ -41,40 +44,39 @@ def test_continue_conversation(client):
     assert len(data["conversation_history"]) == 4
 
 
-def test_invalid_message(client):
-    response = client.post(
-        "/chat",
-        json={"message": "   "}
-    )
-
-    assert response.status_code == 422
+def test_invalid_message(client, auth_headers):
+    assert client.post("/chat", json={"message": "   "}, headers=auth_headers).status_code == 422
 
 
-def test_nonexistent_conversation(client):
+
+def test_nonexistent_conversation(client,auth_headers):
     response = client.post(
         "/chat",
         json={
             "message": "Hello",
             "conversation_id": "invalid-123"
-        }
+        },
+        headers=auth_headers,
     )
 
     assert response.status_code == 404
 
 
-def test_delete_conversation(client):
+def test_delete_conversation(client, auth_headers):
 
     # Create conversation
     create_response = client.post(
         "/chat",
-        json={"message": "Hello"}
+        json={"message": "Hello"},
+        headers=auth_headers
     )
 
     conversation_id = create_response.json()["conversation_id"]
 
     # Delete conversation
     delete_response = client.delete(
-        f"/conversations/{conversation_id}"
+        f"/conversations/{conversation_id}",
+        headers=auth_headers
     )
 
     assert delete_response.status_code == 204
@@ -82,24 +84,16 @@ def test_delete_conversation(client):
 
     # Confirm the conversation no longer exists
     get_response = client.get(
-        f"/conversations/{conversation_id}"
+        f"/conversations/{conversation_id}",
+        headers=auth_headers
     )
 
     assert get_response.status_code == 404
 
 
-def test_delete_unknown_conversation(client):
-    # Arrange
-    invalid_id = "unknown-123"
-
-    # Act
-    response = client.delete(
-        f"/conversations/{invalid_id}"
-    )
-
-    # Assert
+def test_delete_unknown_conversation(client, auth_headers):
+    response = client.delete("/conversations/unknown-123", headers=auth_headers)
     assert response.status_code == 404
-
     assert "not found" in response.json()["detail"].lower()
 
 
@@ -111,7 +105,7 @@ def test_info(client):
     assert response.status_code  == 200
 
 
-def test_chat_provider_unavailable(client, monkeypatch):
+def test_chat_provider_unavailable(client, monkeypatch, auth_headers):
 
     class FailingResponder:
         async def generate(
@@ -133,7 +127,8 @@ def test_chat_provider_unavailable(client, monkeypatch):
 
     response = client.post(
         "/chat",
-        json={"message": "Explain FastAPI"}
+        json={"message": "Explain FastAPI"},
+        headers=auth_headers
     )
 
     assert response.status_code == 503
@@ -144,11 +139,12 @@ def test_chat_provider_unavailable(client, monkeypatch):
 
 
 
-def test_conversation_is_saved_in_database(client):
+def test_conversation_is_saved_in_database(client, auth_headers):
 
     create_response = client.post(
         "/chat",
-        json={"message": "Hello"}
+        json={"message": "Hello"},
+        headers=auth_headers
     )
 
     assert create_response.status_code == 200
@@ -158,7 +154,8 @@ def test_conversation_is_saved_in_database(client):
     )
 
     get_response = client.get(
-        f"/conversations/{conversation_id}"
+        f"/conversations/{conversation_id}",
+        headers=auth_headers
     )
 
     assert get_response.status_code == 200
