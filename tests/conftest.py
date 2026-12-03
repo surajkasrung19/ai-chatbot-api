@@ -25,7 +25,7 @@ def mock_ai_provider(monkeypatch):
     monkeypatch.setenv("CHATBOT_PROVIDER", "rule-based")
 
     monkeypatch.setenv(
-        "JWt_SECRET_KEY",
+        "JWT_SECRET_KEY",
         "test-only-secret-" + "x" * 64
     )
 
