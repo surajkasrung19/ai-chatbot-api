@@ -1,5 +1,6 @@
 
 import asyncio
+import os
 import httpx
 
 
@@ -7,7 +8,10 @@ BASE_URL = "http://127.0.0.1:8000"
 
 
 async def main():
-    async with httpx.AsyncClient(timeout=30) as client:
+    token = os.getenv("CHATBOT_ACCESS_TOKEN")
+    if not token:
+        raise SystemExit("Set CHATBOT_ACCESS_TOKEN before running the concurrency test")
+    async with httpx.AsyncClient(timeout=30, headers={"Authorization": f"Bearer {token}" }) as client:
 
         # First, create a conversation.
         first = await client.post(
@@ -16,7 +20,7 @@ async def main():
         )
         first.raise_for_status()
 
-        conversation_id = first.json()["conversation_id"]
+        cid = first.json()["conversation_id"]
 
         # Send two requests to the same conversation
         # concurrently.
@@ -25,14 +29,14 @@ async def main():
                 f"{BASE_URL}/chat",
                 json={
                     "message": "Explain Python",
-                    "conversation_id": conversation_id,
+                    "conversation_id": cid,
                 },
             ),
             client.post(
                 f"{BASE_URL}/chat",
                 json={
                     "message": "Explain FastAPI",
-                    "conversation_id": conversation_id,
+                    "conversation_id": cid,
                 },
             ),
         )
@@ -47,19 +51,12 @@ async def main():
 
         # Read the final persisted conversation.
         saved = await client.get(
-            f"{BASE_URL}/conversations/{conversation_id}"
+            f"{BASE_URL}/conversations/{cid}"
         )
         saved.raise_for_status()
 
-        messages = saved.json()["messages"]
-
-        print("Stored messages:", len(messages))
-
-        for message in messages:
-            print(message["role"], ":", message["content"])
-
-        assert len(messages) == 6
-        print("Concurrent database writes passed!")
+        assert len(saved.json()["messages"]) == 6
+        print("Authenticated concurrent writes passed")
 
 
 if __name__ == "__main__":

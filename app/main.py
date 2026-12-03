@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from app.routes import router
+from app.auth_routes import router as auth_router
 from app.services.responder_factory import get_responder
 from app.services.openai_responder import OpenAIResponder
 
@@ -27,4 +28,6 @@ app = FastAPI(
     lifespan=lifespan
 )
 
+
+app.include_router(auth_router)
 app.include_router(router)

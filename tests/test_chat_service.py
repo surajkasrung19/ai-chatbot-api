@@ -46,19 +46,19 @@ def test_unknown_keyword_response():
     assert response in DEFAULT_RESPONSES
 
 
-def test_missing_conversation(db_factory):
+def test_missing_conversation(db_factory, user_id):
 
     async def scenario():
         async with db_factory() as session:
             with pytest.raises(HTTPException) as exc:
-                await get_conversation(session, "missing-id")
+                await get_conversation(session, "missing-id", user_id)
 
             assert exc.value.status_code == 404
 
     asyncio.run(scenario())
 
 
-def test_process_chat_saves_messages(db_factory):
+def test_process_chat_saves_messages(db_factory, user_id):
 
     async def scenario():
         async with db_factory() as session:
@@ -66,6 +66,7 @@ def test_process_chat_saves_messages(db_factory):
             result = await process_chat_async(
                 ChatRequest(message="Hello"),
                 session=session,
+                owner_id=user_id,
                 responder=FakeResponder(),
             )
 
@@ -73,7 +74,7 @@ def test_process_chat_saves_messages(db_factory):
             assert len(result.conversation_history) == 2
 
             saved = await get_conversation(
-                session, result.conversation_id
+                session, result.conversation_id, user_id
             )
 
             assert len(saved.messages) == 2
@@ -83,7 +84,7 @@ def test_process_chat_saves_messages(db_factory):
     asyncio.run(scenario())
 
 
-def test_failed_provider_preserves_history(db_factory):
+def test_failed_provider_preserves_history(db_factory, user_id):
 
     async def scenario():
         async with db_factory() as session:
@@ -91,11 +92,12 @@ def test_failed_provider_preserves_history(db_factory):
             first = await process_chat_async(
                 ChatRequest(message="Hello"),
                 session=session,
+                owner_id=user_id,
                 responder=FakeResponder(),
             )
 
             original = await get_conversation(
-                session, first.conversation_id
+                session, first.conversation_id, user_id
             )
 
             with pytest.raises(
@@ -107,11 +109,12 @@ def test_failed_provider_preserves_history(db_factory):
                         conversation_id=first.conversation_id,
                     ),
                     session=session,
+                    owner_id=user_id,
                     responder=FailingResponder(),
                 )
 
             saved = await get_conversation(
-                session, first.conversation_id
+                session, first.conversation_id, user_id
             )
 
             assert saved.messages == original.messages
@@ -120,7 +123,7 @@ def test_failed_provider_preserves_history(db_factory):
     asyncio.run(scenario())
 
 
-def test_failed_provider_does_not_create_conversation(db_factory):
+def test_failed_provider_does_not_create_conversation(db_factory, user_id):
 
     async def scenario():
         async with db_factory() as session:
@@ -129,6 +132,7 @@ def test_failed_provider_does_not_create_conversation(db_factory):
                 await process_chat_async(
                     ChatRequest(message="Hello"),
                     session=session,
+                    owner_id=user_id,
                     responder=FailingResponder(),
                 )
 

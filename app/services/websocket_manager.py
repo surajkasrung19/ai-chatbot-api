@@ -11,16 +11,16 @@ class ConnectionManager:
     async def connect(
             self,
             websocket: WebSocket,
-            client_id: str
+            client_id: str,
+            already_accepted: bool = False,
     ) -> bool:
 
         # Avoid replacing an existing connection with the same ID
         if client_id in self.active_connections:
-            await websocket.close(code=1080)
+            await websocket.close(code=1008)
             return False
-
-        await websocket.accept()
-
+        if not already_accepted:
+            await websocket.accept()
         self.active_connections[client_id] = websocket
         return True
 

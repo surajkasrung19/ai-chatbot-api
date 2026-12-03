@@ -20,10 +20,11 @@ from app.services.provider_errors import ChatProviderError
 async def get_conversation(
     session: AsyncSession,
     conversation_id: str,
+    owner_id: str
 ) -> Conversation:
 
     record = await repository.find_conversation(
-        session, conversation_id
+        session, conversation_id, owner_id
     )
 
     if record is None:
@@ -38,10 +39,11 @@ async def get_conversation(
 async def delete_conversation(
     session: AsyncSession,
     conversation_id: str,
+    owner_id: str
 ) -> None:
 
     deleted = await repository.delete_conversation(
-        session, conversation_id
+        session, conversation_id, owner_id
     )
 
     if not deleted:
@@ -54,6 +56,7 @@ async def delete_conversation(
 async def process_chat_async(
     payload: ChatRequest,
     session: AsyncSession,
+    owner_id: str,
     responder: ChatResponder | None = None,
 ) -> ChatResponse:
 
@@ -63,7 +66,7 @@ async def process_chat_async(
 
     else:
         conversation = await get_conversation(
-            session, payload.conversation_id
+            session, payload.conversation_id, owner_id
         )
 
         history = conversation.messages.copy()
@@ -112,6 +115,7 @@ async def process_chat_async(
             conversation_id=payload.conversation_id,
             user_message=user_message,
             assistant_message=assistant_message,
+            owner_id=owner_id
         )
     except ValueError as exc:
         raise HTTPException(
