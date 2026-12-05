@@ -5,10 +5,12 @@ from app.routes import router
 from app.auth_routes import router as auth_router
 from app.services.responder_factory import get_responder
 from app.services.openai_responder import OpenAIResponder
+from app.core.config import validate_settings
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     try:
+        validate_settings
         yield
     finally:
         # Only inspect the factory if a responder was cached.
