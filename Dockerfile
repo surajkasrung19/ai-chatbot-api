@@ -24,11 +24,12 @@ RUN python -m pip install --no-cache-dir -r requirements.txt
 
 # Copy application code
 COPY app/ ./app/
+# Needed for docker compose run ... python -m alembic upgrade head
+COPY alembic.ini ./alembic.ini
+COPY migrations/ ./migrations/
 
 # Run the application as a non-root user
 RUN useradd --create-home --uid 10001 appuser
-
-
 USER appuser
 
 # Document the application port

@@ -1,208 +1,219 @@
-# AI Chatbot API — FastAPI
-
+# AI Chatbot API — FastAPI, PostgreSQL & JWT
 
 [![Chatbot API Tests](https://github.com/surajkasrung19/ai-chatbot-api/actions/workflows/tests.yml/badge.svg)](https://github.com/surajkasrung19/ai-chatbot-api/actions/workflows/tests.yml)
 
+A backend-focused AI chatbot built with **Python 3.13, FastAPI, async SQLAlchemy, PostgreSQL, Alembic, and JWT authentication**. It supports conversation persistence, REST and authenticated WebSocket chat, plus either rule-based responses or Groq's OpenAI-compatible API.
 
-A Python backend chatbot project built with **FastAPI**, featuring REST APIs, real-time **WebSocket** communication, conversation management, and pluggable AI response providers.
-
-The application supports both a rule-based response engine and AI-generated replies through **GroqCloud's OpenAI-compatible API**, using a provider abstraction to keep te business logic independent of the model implementation.
-
-It includes Pydantic validation, asynchronous request processing, automated pytest tests, Docker containerization, and **GitHub Actions CI**.
+> **Status:** Local development and demonstration project. It is not approved for public production deployment. See [Security and limitations](#security-and-limitations).
 
 ## Features
 
-- Chat through `POST /chat` and `WS /ws/{client_id}`.
-- Start a new conversation or continue one by its conversation ID.
-- Retrieve and delete conversation history.
-- Validate incoming chat requests with Pydantic.
-- Process chat requests through an asynchronous API layer.
-- Run automated model, service, API, and WebSocket tests with pytest.
-- Run in Docker with a container health check.
+- Register and log in with hashed passwords (Argon2) and 30-minute JWT access tokens.
+- Authorize access to conversation history based on the authenticated user's ID.
+- Create, continue, retrieve, and delete persistent conversations.
+- Store ordered user and assistant messages in PostgreSQL, with Alembic migrations.
+- Chat via REST or WebSocket; WebSocket clients authenticate before sending messages.
+- Switch between a rule-based responder and Groq (`openai/gpt-oss-20b`) via configuration.
+- Validate requests with Pydantic, handle provider failures, and reject invalid configuration at startup.
+- Run pytest with isolated SQLite test databases and mocked AI responses; verify CI on GitHub Actions.
+- Run locally through Docker Compose with PostgreSQL persistence and a non-root API container.
 
-## Tech stack
+## Technology
 
-| Category | Technology |
+| Area | Technology |
 | --- | --- |
-| Language | Python 3.13 |
-| Web framework | FastAPI |
-| ASGI server | Uvicorn |
-| Data validation | Pydantic |
-| Real-time communication | WebSockets |
-| Tests | pytest, FastAPI TestClient |
-| Containerization | Docker, Docker Compose |
-| Conversation storage | In-memory Python dictionary |
+| Backend | Python 3.13, FastAPI, Uvicorn, Pydantic |
+| Database | PostgreSQL 17, SQLAlchemy async ORM, asyncpg, Alembic |
+| Authentication | JWT (PyJWT), Argon2 (pwdlib) |
+| AI providers | Rule-based responder or Groq through OpenAI-compatible SDK |
+| Realtime | WebSocket |
+| Testing | pytest, HTTPX / TestClient, SQLite / aiosqlite |
+| Operations | Docker Compose, Docker Scout, GitHub Actions |
+
+## High-level architecture
+
+```text
+REST / WebSocket client
+        |
+        v
+FastAPI routes --> JWT authentication / conversation owner checks
+        |
+        v
+Async chat service --> rule-based or Groq responder
+        |
+        v
+SQLAlchemy repository --> PostgreSQL conversations + messages
+```
+
+The repository uses row-level locking for competing writes to the same conversation. Simultaneous AI responses can still be generated against the same earlier context; database write serialization does not guarantee response-context serialization.
 
 ## Project structure
 
 ```text
-ai_chatbot_api/
-├── app/
-│   ├── main.py                 # FastAPI app and router registration
-│   ├── routes.py               # REST and WebSocket endpoints
-│   ├── models.py               # Pydantic request/response models
-│   ├── db/                     # In-memory conversation storage
-│   ├── services/               # Chat logic and WebSocket manager
-│   └── utils/                  # Rule-based response generation
-├── scripts/
-│   └── websocket_client.py     # Example WebSocket client
-├── tests/                      # Automated tests and fixtures
-├── Dockerfile
-├── docker-compose.yml
-├── .dockerignore
-├── .gitignore
-├── pytest.ini
-├── requirements.txt
-└── README.md
+app/
+  auth_routes.py        # Registration and login
+  core/config.py        # Startup configuration validation
+  db/                   # SQLAlchemy models, sessions, repositories
+  routes.py             # REST and WebSocket endpoints
+  services/             # Chat and provider implementations, JWT helpers
+  main.py               # FastAPI application and lifespan
+migrations/             # Alembic database migrations
+scripts/                # WebSocket and concurrency demonstration clients
+tests/                  # Isolated unit / API / security tests
+Dockerfile
+docker-compose.yml
+alembic.ini
+requirements.txt
+.env.example
 ```
 
-## Quick start with Docker
+## Configuration
+
+Copy `.env.example` to `.env` and configure the following private values (do not commit `.env`):
+
+```dotenv
+APP_ENV=development
+CHATBOT_PROVIDER=rule-based
+JWT_SECRET_KEY=GENERATE_A_RANDOM_64_CHARACTER_SECRET
+
+POSTGRES_USER=chatbot_user
+POSTGRES_PASSWORD=USE_A_PRIVATE_DATABASE_PASSWORD
+POSTGRES_DB=chatbot_db
+
+# For Alembic / Python executed in Windows PowerShell:
+DATABASE_URL=postgresql+asyncpg://chatbot_user:USE_A_PRIVATE_DATABASE_PASSWORD@127.0.0.1:5433/chatbot_db
+
+# Only needed if CHATBOT_PROVIDER=groq:
+GROQ_MODEL=openai/gpt-oss-20b
+GROQ_API_KEY=
+```
+
+Generate a strong JWT secret locally:
+
+```powershell
+python -c "import secrets; print(secrets.token_hex(32))"
+```
+
+`POSTGRES_PASSWORD` in Compose and `DATABASE_URL` must match the initialized database role password. If the password contains reserved URL characters, URL-encode them in `DATABASE_URL`. The Docker API container uses the internal hostname `db:5432` through the Compose configuration, while Windows uses `127.0.0.1:5433`.
+
+Changing `POSTGRES_PASSWORD` in `.env` does not automatically change an existing PostgreSQL role password in a persistent Docker volume.
+
+## Run with Docker Compose
 
 **Prerequisite:** Docker Desktop running with Linux containers.
 
-From the project root:
+From the repository root, after creating `.env`:
 
-```bash
-docker compose up --build -d
+```powershell
+docker compose up -d db
+docker compose build --pull chatbot-api
+# Apply Alembic migrations inside the container using its database URL:
+docker compose run --rm chatbot-api python -m alembic upgrade head
+docker compose up -d chatbot-api
 docker compose ps
 ```
 
-Open the interactive REST API documentation at **http://127.0.0.1:8000/docs**.
+The application runs at **http://127.0.0.1:8000**, with Swagger UI at **http://127.0.0.1:8000/docs**. PostgreSQL is published only on `127.0.0.1:5433`. Database data resides in a named Docker volume.
 
-Check the application:
+Inspect logs and stop without deleting data:
 
-```bash
+```powershell
 docker compose logs --tail=50 chatbot-api
-```
-
-Stop the container:
-
-```bash
 docker compose down
 ```
 
-> Docker Compose publishes the API on `127.0.0.1:8000` for local development. The container's health check probes `GET /healthcheck`.
+**Never run `docker compose down -v` unless you deliberately want to delete the database volume.**
 
-## Run locally without Docker
-
-**Prerequisite:** Python 3.13 installed.
-
-On Windows PowerShell:
+## Run with local Python
 
 ```powershell
 py -3.13 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
+# Start Docker PostgreSQL, then apply the host-side migration:
+docker compose up -d db
+python -m alembic upgrade head
 python -m uvicorn app.main:app --reload
 ```
 
-Visit **http://127.0.0.1:8000/docs**.
+Use your `.env` host-side database URL pointing to port `5433`.
 
-## API endpoints
+## API reference
 
-| Method | Endpoint | Description |
-| --- | --- | --- |
-| `GET` | `/` | Welcome response |
-| `GET` | `/healthcheck` | Health status and timestamp |
-| `GET` | `/info` | Application information |
-| `POST` | `/chat` | Send a message; optionally continue a conversation |
-| `GET` | `/conversations/{conversation_id}` | Retrieve stored conversation |
-| `DELETE` | `/conversations/{conversation_id}` | Delete stored conversation (`204 No Content`) |
-| `WebSocket` | `/ws/{client_id}` | Real-time chat |
+| Method | Path | Authentication | Purpose |
+| --- | --- | --- | --- |
+| POST | `/auth/register` | Public | Register an account |
+| POST | `/auth/login` | Public | Receive a JWT bearer token |
+| POST | `/chat` | Bearer token | Create or continue a conversation |
+| GET | `/conversations/{conversation_id}` | Bearer token | Read your conversation history |
+| DELETE | `/conversations/{conversation_id}` | Bearer token | Delete your conversation |
+| WS | `/ws/{client_id}` | First-message JWT | Real-time chat |
+| GET | `/healthcheck` | Public | Process health status (not DB readiness) |
+| GET | `/info` | Public | API metadata |
 
-### Chat request
+Unknown or non-owned conversations return `404`. Invalid or missing access tokens return `401` for protected REST endpoints. `POST /chat` accepts a trimmed message between 1 and 1,000 characters.
 
-Send `POST /chat` with JSON:
-
-```json
-{
-  "message": "What is Python?"
-}
-```
-
-The response contains the assistant's `message`, a generated `conversation_id`, and `conversation_history`. To continue the same chat, send another request with the returned conversation ID:
-
-```json
-{
-  "message": "Tell me about FastAPI",
-  "conversation_id": "<conversation-id-from-previous-response>"
-}
-```
-
-Blank or whitespace-only messages are rejected by request validation. Unknown conversation IDs return `404 Not Found`.
-
-### PowerShell request example
+### PowerShell authentication and chat example
 
 ```powershell
-$body = @{ message = "Hello" } | ConvertTo-Json
-Invoke-RestMethod -Uri "http://127.0.0.1:8000/chat" -Method Post -ContentType "application/json" -Body $body
+$base = 'http://127.0.0.1:8000'
+$creds = @{ username = 'demo_user'; password = 'ExampleLocalPassword123!' } | ConvertTo-Json
+
+Invoke-RestMethod -Uri "$base/auth/register" -Method Post -ContentType 'application/json' -Body $creds
+$login = Invoke-RestMethod -Uri "$base/auth/login" -Method Post -ContentType 'application/json' -Body $creds
+$headers = @{ Authorization = "Bearer $($login.access_token)" }
+
+$payload = @{ message = 'Explain Python decorators.' } | ConvertTo-Json
+$chat = Invoke-RestMethod -Uri "$base/chat" -Method Post -Headers $headers -ContentType 'application/json' -Body $payload
+$chat.message.content
+
+# Continue the conversation:
+$next = @{ message = 'Show an example.'; conversation_id = $chat.conversation_id } | ConvertTo-Json
+Invoke-RestMethod -Uri "$base/chat" -Method Post -Headers $headers -ContentType 'application/json' -Body $next
 ```
 
-### WebSocket example
+If the account already exists, use a different test username or log in. Do not print or share actual JWT tokens in screenshots.
 
-When the API is running and the virtual environment has the required dependencies:
+### WebSocket demo
+
+A WebSocket connection must first send `{"type":"auth","token":"<access-token>"}`; the server responds with `{"type":"auth_ok"}`. After authentication, send messages in the same format used by `POST /chat`.
 
 ```powershell
+$env:CHATBOT_ACCESS_TOKEN = $login.access_token
 python scripts/websocket_client.py
+Remove-Item Env:CHATBOT_ACCESS_TOKEN
 ```
 
-This client connects to `ws://127.0.0.1:8000/ws/client-1` and demonstrates chat messages and conversation history.
+This token environment variable is for the demo client; do not commit tokens to source control.
 
-> WebSocket endpoints do not appear in Swagger UI's OpenAPI endpoint list.
+## Automated testing and CI
 
-## Automated testing
-
-Run from the project root with the virtual environment active:
-
-```bash
+```powershell
 python -m pytest -v
+python -m pytest -v --cov=app --cov-report=term-missing
 ```
 
-For statement coverage:
+The tests run against isolated SQLite databases and use a rule-based test responder, without requiring Groq calls or a running production database. The GitHub Actions workflow executes the pytest suite on pull requests into `main` and pushes to `main`.
 
-```bash
-python -m pytest --cov=app --cov-report=term-missing
+Optional live concurrency demonstration (requires the running Docker API and a valid access token):
+
+```powershell
+$env:CHATBOT_ACCESS_TOKEN = $login.access_token
+python scripts/test_concurrency.py
+Remove-Item Env:CHATBOT_ACCESS_TOKEN
 ```
 
-The test suite exercises model validation, chatbot services, REST endpoints, conversation deletion, and WebSocket messaging.
+## Security and limitations
 
-## Architecture overview
+- JWT authentication, Argon2 password hashing, user-owned conversations, and startup configuration validation are implemented.
+- Docker runs the API as a non-root user and publishes development ports only to localhost; Docker Compose `.env` is for local development, not production secret management.
+- **Outstanding image vulnerabilities:** Docker Scout reported **nine fixable high-severity findings** in `msgpack`, `urllib3`, `setuptools`, and Debian OpenSSL as of **December 5, 2026**. Remediation, rescanning, and verification are required before public deployment.
+- No login or registration rate limiting; no production reverse proxy / TLS configuration, account verification, refresh-token or token-revocation flow, or multi-instance WebSocket coordination.
+- `GET /healthcheck` confirms application responsiveness, not database health or readiness.
+- Existing conversations created before ownership migration remain unassigned and are not accessible to new user accounts.
+- Supply-chain attestations and license review need completion before distributing a production image.
+- This is a learning and demonstration project and is **not presently production-ready**.
 
-```text
-REST client / WebSocket client
-             |
-             v
-      FastAPI routes
-             |
-             v
-        Chat service
-        /          \
-Rule-based NLP   Conversation store
-                     (in memory)
-```
+## Development workflow
 
-## Current limitations
-
-- **No persistence:** Conversations are held in process memory and are lost when the service restarts or a container is recreated.
-- **Rule-based replies:** This is not yet an LLM-powered chatbot.
-- **Development-focused security:** Authentication, authorization, rate limiting, and production security hardening are not implemented.
-- **Container image scanning:** The Python base image / dependencies can have outstanding vulnerability findings; review and remediate them before a public deployment.
-
-## Security Status
-
--The application includes JWT authentication, conversation ownership checks, startup configuration validation, and a non-root Docker runtime.
-
--Docker Scout identified nine fixable high-severity vulnerabilities across Python dependencies and Debian packages as of December 5, 2026. These findings remain open   for remediation.
-
--The application is intended for local development and demonstration. It is not approved for public production deployment until the outstanding security findings and access controls have been reviewed.
-
-## Future improvements
-
-- PostgreSQL-backed conversation persistence.
-- Authentication and per-user conversation ownership.
-- Optional LLM integration with securely managed API keys.
-- Rate limiting, observability, and improved production container hardening.
-
-## Project status
-
-Learning project: core REST, WebSocket, automated testing, and Docker workflows have been implemented and tested locally. Production deployment is **not** currently included.
+Create a feature branch, implement and test changes, open a PR, confirm GitHub Actions passes, then merge into `main`. Deploying this project to the public internet is intentionally out of scope until the security limitations are resolved.
