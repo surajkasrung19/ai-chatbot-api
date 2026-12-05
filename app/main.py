@@ -10,7 +10,7 @@ from app.core.config import validate_settings
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     try:
-        validate_settings
+        validate_settings()
         yield
     finally:
         # Only inspect the factory if a responder was cached.
