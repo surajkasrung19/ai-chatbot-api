@@ -188,6 +188,14 @@ Rule-based NLP   Conversation store
 - **Development-focused security:** Authentication, authorization, rate limiting, and production security hardening are not implemented.
 - **Container image scanning:** The Python base image / dependencies can have outstanding vulnerability findings; review and remediate them before a public deployment.
 
+## Security Status
+
+-The application includes JWT authentication, conversation ownership checks, startup configuration validation, and a non-root Docker runtime.
+
+-Docker Scout identified nine fixable high-severity vulnerabilities across Python dependencies and Debian packages as of December 5, 2026. These findings remain open   for remediation.
+
+-The application is intended for local development and demonstration. It is not approved for public production deployment until the outstanding security findings and access controls have been reviewed.
+
 ## Future improvements
 
 - PostgreSQL-backed conversation persistence.
